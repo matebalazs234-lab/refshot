@@ -90,7 +90,7 @@ In Refshot's Settings, have them:
   is `~/References`), or change the shortcut (default ⌃⌥S).
 
 Then check the setup works: ask them to press ⌃⌥S, drag over part of the screen, and press
-Esc when the "What do you like?" bubble appears. Then:
+Esc when the "What do you like about it?" bubble appears. Then:
 
 ```bash
 tail -n 1 ~/References/index.jsonl
