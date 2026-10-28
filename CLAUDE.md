@@ -27,7 +27,8 @@ It's a native app, so there's no `.claude/launch.json`.
 
 ## Install
 
-Nothing deploys; the app runs on the user's Mac. Register the MCP server at user scope from
+Nothing deploys; the app runs on the user's Mac. To install Refshot for someone, follow
+INSTALL.md step by step. Register the MCP server at user scope from
 the repo folder: `claude mcp add --scope user refshot -- /usr/bin/python3 "$PWD/mcp/refshot_mcp.py"`.
 New sessions pick it up, running ones don't.
 

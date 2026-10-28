@@ -20,6 +20,16 @@ Refshot pastes but never sends. You add your message and send it yourself.
 - The Claude desktop app, if you want shots pasted into Claude. Refshot can also paste into the app you were in.
 - An Anthropic API key, for classifying Library and Both shots. The Claude and Private modes work without one.
 
+Refshot runs on macOS only.
+
+## Install with an AI agent
+
+Open this folder in Claude Code (or another coding agent) and ask:
+
+> Install Refshot by following INSTALL.md.
+
+The agent checks your Mac, builds the app, installs it in Applications and walks you through the permissions. You paste your API key into Refshot's Settings yourself; the agent never sees it. [INSTALL.md](INSTALL.md) is also a readable step-by-step if you'd rather do it by hand.
+
 ## Build and run
 
 ```bash
