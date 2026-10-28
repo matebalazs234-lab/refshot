@@ -1,0 +1,7 @@
+.build/
+dist/
+previews/
+.swiftpm/
+__pycache__/
+.DS_Store
+CLAUDE.local.md

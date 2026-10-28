@@ -1,0 +1,288 @@
+import AVFoundation
+import CoreGraphics
+import Foundation
+import Testing
+@testable import Refshot
+
+@Test(arguments: [
+    ("Pastel pricing cards", "pastel-pricing-cards"),
+    ("Árvíztűrő tükörfúrógép!", "arvizturo-tukorfurogep"),
+    ("  isometric / warehouse — illustration ", "isometric-warehouse-illustration"),
+])
+func `slug is lowercase ascii with dashes`(input: String, expected: String) {
+    #expect(Slug.make(input) == expected)
+}
+
+@Test func `palette measures the real colors and their shares`() throws {
+    let image = try #require(stripes([(0xD97757, 3), (0x1F1E1D, 1)]))
+    let swatches = PaletteExtractor.swatches(from: image)
+    #expect(swatches.count == 2)
+    #expect(swatches.first?.hex == "#D97757")
+    #expect(abs((swatches.first?.share ?? 0) - 0.75) < 0.03)
+    #expect(swatches.last?.hex == "#1F1E1D")
+}
+
+@Test func `a small vivid accent is kept even under the main threshold`() throws {
+    let image = try #require(stripes([(0x0B3F35, 59), (0xE0307A, 1)]))
+    let swatches = PaletteExtractor.swatches(from: image)
+    let families = swatches.map { ColorFamily.of(hex: $0.hex) }
+    #expect(families.contains(.pink))
+    #expect(families.first == .teal)
+}
+
+@Test(arguments: [
+    ("#02151B", ColorFamily.black), ("#0B3F35", .teal), ("#627D5C", .green), ("#E0307A", .pink),
+    ("#FAF9F5", .white), ("#9A9891", .gray), ("#D97757", .orange), ("#8A5A3B", .brown), ("#3F72C9", .blue),
+])
+func `hex colors fall into the expected family`(hex: String, family: ColorFamily) {
+    #expect(ColorFamily.of(hex: hex) == family)
+}
+
+@Test func `gallery filters combine type, color, style and words`() {
+    func record(_ id: String, types: [String], style: [String], palette: [String], app: String) -> RefRecord {
+        RefRecord(
+            id: id, file: "2026-10/\(id).png", createdAt: Date(), mode: .both, isPrivate: false,
+            source: SourceInfo(app: app), pixelWidth: 100, pixelHeight: 100,
+            palette: palette.map { Swatch(hex: $0, share: 0.5) },
+            classification: Classification(title: id, types: types, style: style, mood: "", subject: "", note: "", tags: []),
+            model: nil
+        )
+    }
+    let records = [
+        record("crt", types: ["Illustration", "UI element"], style: ["pixel art"], palette: ["#02151B", "#E0307A"], app: "Safari"),
+        record("cards", types: ["UI element"], style: ["pastel"], palette: ["#F4E1D2"], app: "Arc"),
+    ]
+    let gallery = GalleryModel()
+    gallery.type = "UI element"
+    #expect(gallery.apply(to: records).map(\.id) == ["crt", "cards"])
+    gallery.family = .pink
+    #expect(gallery.apply(to: records).map(\.id) == ["crt"])
+    gallery.clearFilters()
+    gallery.query = "PIXEL safari"
+    #expect(gallery.apply(to: records).map(\.id) == ["crt"])
+    gallery.query = "pixel arc"
+    #expect(gallery.apply(to: records).isEmpty)
+}
+
+@Test func `library saves, renames, indexes and reads back`() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "refshot-test-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let library = Library(root: root)
+    let image = try #require(stripes([(0xFAF9F5, 1)]))
+    let png = try #require(ImageCodec.png(image))
+
+    var record = RefRecord(
+        id: "2026-10-17_193512", file: "", createdAt: Date(timeIntervalSince1970: 1_792_260_912), mode: .both,
+        isPrivate: false, source: SourceInfo(app: "Safari", bundleID: "com.apple.Safari", windowTitle: "Dribbble"),
+        pixelWidth: image.width, pixelHeight: image.height, palette: [Swatch(hex: "#FAF9F5", share: 1)],
+        classification: nil, model: nil
+    )
+    try library.save(png: png, record: &record)
+    #expect(record.file.hasSuffix("/2026-10-17_193512.png"))
+    #expect(FileManager.default.fileExists(atPath: library.sidecarURL(of: record).path))
+
+    record.classification = Classification(
+        title: "pastel pricing cards", types: ["UI element"], style: ["soft"], mood: "calm",
+        subject: "pricing", note: "nice", tags: ["pricing"]
+    )
+    try library.rename(&record, slug: Slug.make("pastel pricing cards"))
+    #expect(record.file.hasSuffix("/2026-10-17_193512_pastel-pricing-cards.png"))
+    // Classifying again with the same title keeps the same file instead of making a "-2" copy.
+    try library.rename(&record, slug: Slug.make("pastel pricing cards"))
+    #expect(record.file.hasSuffix("/2026-10-17_193512_pastel-pricing-cards.png"))
+    try library.finalize(record)
+
+    let readBack = library.recent(limit: 5)
+    #expect(readBack.count == 1)
+    #expect(readBack.first?.classification?.types == ["UI element"])
+    #expect(FileManager.default.fileExists(atPath: root.appending(path: "README.md").path))
+    #expect(!FileManager.default.fileExists(atPath: root.appending(path: "2026-10/2026-10-17_193512.json").path))
+
+    // A failed retry is recorded, and the newest index line for an id wins.
+    var failed = readBack[0]
+    failed.classificationError = "The API answered with HTTP 529."
+    try library.finalize(failed)
+    #expect(library.all().count == 1)
+    #expect(library.all().first?.classificationError == "The API answered with HTTP 529.")
+
+    // A second capture in the same second gets its own file instead of overwriting.
+    var second = record
+    second.file = ""
+    try library.save(png: png, record: &second)
+    #expect(second.file.hasSuffix("/2026-10-17_193512.png"))
+    var third = second
+    third.file = ""
+    try library.save(png: png, record: &third)
+    #expect(third.file.hasSuffix("/2026-10-17_193512-2.png"))
+}
+
+@Test func `trashed references drop out of the library and come back on restore`() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "refshot-trash-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let library = Library(root: root)
+    let image = try #require(stripes([(0x3F72C9, 1)]))
+    var record = RefRecord(
+        id: "2026-10-18_101010", file: "", createdAt: Date(), mode: .library, isPrivate: false, source: nil,
+        pixelWidth: image.width, pixelHeight: image.height, palette: [], classification: nil, model: nil
+    )
+    try library.save(png: try #require(ImageCodec.png(image)), record: &record)
+    try library.finalize(record)
+    #expect(library.all().count == 1)
+
+    let trashed = try library.trash(record)
+    defer {
+        try? FileManager.default.removeItem(at: trashed.image)
+        if let sidecar = trashed.sidecar { try? FileManager.default.removeItem(at: sidecar) }
+    }
+    #expect(library.all().isEmpty)
+    #expect(!FileManager.default.fileExists(atPath: library.url(of: record).path))
+
+    try library.restore(record, from: trashed)
+    #expect(library.all().map(\.id) == ["2026-10-18_101010"])
+    #expect(FileManager.default.fileExists(atPath: library.sidecarURL(of: record).path))
+}
+
+/// Vertical stripes; weights set how much of the width each color takes.
+private func stripes(_ colors: [(UInt32, Int)]) -> CGImage? {
+    let total = colors.reduce(0) { $0 + $1.1 }
+    let width = 40 * total
+    guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+          let context = CGContext(data: nil, width: width, height: 40, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else { return nil }
+    var x = 0
+    for (hex, weight) in colors {
+        context.setFillColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                             blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+        context.fill(CGRect(x: x, y: 0, width: 40 * weight, height: 40))
+        x += 40 * weight
+    }
+    return context.makeImage()
+}
+
+@Test func `the note combines picked focus chips with what was typed`() {
+    let bubble = NoteBubbleModel()
+    #expect(bubble.note == nil)
+    bubble.focus = ["Layout", "Colors"]
+    #expect(bubble.note == "Colors, Layout")
+    bubble.text = "  the donut chart  "
+    #expect(bubble.note == "Colors, Layout: the donut chart")
+    bubble.focus = []
+    #expect(bubble.note == "the donut chart")
+}
+
+@Test func `function keys stand alone, letters need a modifier`() {
+    #expect(Shortcut(keyCode: 96, modifiers: 0, keyLabel: "F5").isAllowed)          // kVK_F5
+    #expect(Shortcut(keyCode: 105, modifiers: 0, keyLabel: "F13").isAllowed)        // kVK_F13
+    #expect(Shortcut(keyCode: 176, modifiers: 0, keyLabel: "🎤").isAllowed)         // Dictation key
+    #expect(!Shortcut(keyCode: 1, modifiers: 0, keyLabel: "S").isAllowed)            // plain S
+    #expect(!Shortcut(keyCode: 1, modifiers: 512, keyLabel: "S").isAllowed)          // ⇧S still types
+    #expect(Shortcut.standard.isAllowed)
+    #expect(Shortcut.standard.display == "⌃⌥S")
+}
+
+
+@Test func `a real recording gives six frames and a three-by-two contact sheet`() async throws {
+    let url = FileManager.default.temporaryDirectory.appending(path: "refshot-test-\(UUID().uuidString).mp4")
+    defer { try? FileManager.default.removeItem(at: url) }
+    try await writeTestVideo(to: url, seconds: 2, size: CGSize(width: 320, height: 200))
+
+    let clip = try await VideoFrames.load(url)
+    #expect(clip.frames.count == 6)
+    #expect(abs(clip.duration - 2) < 0.2)
+    #expect(clip.size == CGSize(width: 320, height: 200))
+    #expect(clip.frames.map(\.time) == clip.frames.map(\.time).sorted())
+
+    let sheet = try #require(VideoFrames.contactSheet(clip.frames))
+    #expect(sheet.width == 3 * 640 + 4 * 8)
+    #expect(sheet.height == 2 * 400 + 3 * 8)
+    #expect(VideoFrames.clock(7.46, tenths: true) == "0:07.5")
+    #expect(VideoFrames.clock(65) == "1:05")
+}
+
+@Test func `a recording moves, renames and trashes together with its contact sheet`() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "refshot-video-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let library = Library(root: root)
+    let temporary = FileManager.default.temporaryDirectory.appending(path: "refshot-take-\(UUID().uuidString).mp4")
+    try await writeTestVideo(to: temporary, seconds: 1, size: CGSize(width: 160, height: 100))
+    let sheet = try #require(stripes([(0x202020, 1)]))
+
+    var record = RefRecord(
+        id: "2026-10-18_120000", file: "", createdAt: Date(), mode: .library, isPrivate: false, source: nil,
+        pixelWidth: 160, pixelHeight: 100, palette: [], classification: nil, model: nil, durationSeconds: 1
+    )
+    try library.save(png: try #require(ImageCodec.png(sheet)), record: &record)
+    try library.attachVideo(from: temporary, record: &record)
+    #expect(record.video == "2026-10/2026-10-18_120000.mp4")
+    #expect(!FileManager.default.fileExists(atPath: temporary.path))
+
+    try library.rename(&record, slug: "card-stack-transition")
+    #expect(record.video == "2026-10/2026-10-18_120000_card-stack-transition.mp4")
+    #expect(FileManager.default.fileExists(atPath: try #require(library.videoURL(of: record)).path))
+    try library.finalize(record)
+
+    let trashed = try library.trash(record)
+    defer { for url in [trashed.image, trashed.sidecar, trashed.video].compactMap({ $0 }) { try? FileManager.default.removeItem(at: url) } }
+    #expect(!FileManager.default.fileExists(atPath: try #require(library.videoURL(of: record)).path))
+    try library.restore(record, from: trashed)
+    #expect(FileManager.default.fileExists(atPath: try #require(library.videoURL(of: record)).path))
+    #expect(library.all().first?.durationSeconds == 1)
+}
+
+/// Writes a short H.264 clip whose color changes over time.
+private func writeTestVideo(to url: URL, seconds: Int, size: CGSize) async throws {
+    let fps: Int32 = 15
+    let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+    let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+        AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: Int(size.width), AVVideoHeightKey: Int(size.height),
+    ])
+    let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+        kCVPixelBufferWidthKey as String: Int(size.width), kCVPixelBufferHeightKey as String: Int(size.height),
+    ])
+    writer.add(input)
+    writer.startWriting()
+    writer.startSession(atSourceTime: .zero)
+    let total = Int(fps) * seconds
+    for index in 0..<total {
+        while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }
+        var buffer: CVPixelBuffer?
+        CVPixelBufferPoolCreatePixelBuffer(nil, try #require(adaptor.pixelBufferPool), &buffer)
+        let pixels = try #require(buffer)
+        CVPixelBufferLockBaseAddress(pixels, [])
+        let base = try #require(CVPixelBufferGetBaseAddress(pixels)).assumingMemoryBound(to: UInt8.self)
+        let bytesPerRow = CVPixelBufferGetBytesPerRow(pixels)
+        let shade = UInt8(40 + 200 * index / max(total - 1, 1))
+        for row in 0..<Int(size.height) {
+            for column in 0..<Int(size.width) {
+                let offset = row * bytesPerRow + column * 4
+                base[offset] = 255 - shade; base[offset + 1] = 80; base[offset + 2] = shade; base[offset + 3] = 255
+            }
+        }
+        CVPixelBufferUnlockBaseAddress(pixels, [])
+        adaptor.append(pixels, withPresentationTime: CMTime(value: CMTimeValue(index), timescale: fps))
+    }
+    input.markAsFinished()
+    await writer.finishWriting()
+}
+
+@Test func `mic key mappings are read from hidutil output`() {
+    let output = """
+    (
+            {
+            HIDKeyboardModifierMappingDst = 30064771134;
+            HIDKeyboardModifierMappingSrc = 51539607759;
+        },
+            {
+            HIDKeyboardModifierMappingDst = 30064771300;
+            HIDKeyboardModifierMappingSrc = 30064771129;
+        }
+    )
+    """
+    let mappings = MicKey.parse(output)
+    #expect(mappings.count == 2)
+    #expect(mappings[0].src == MicKey.dictation && mappings[0].dst == MicKey.f5)
+    #expect(mappings[1].src == 0x7_0000_0039)
+    #expect(MicKey.parse("(null)\n").isEmpty)
+}
