@@ -179,7 +179,13 @@ The **Microsoft Store** is a separate, free route for later:
 | M4 | Installer, updater, MCP on Windows, `INSTALL.md` Windows section, unsigned beta | PC + CI | Opus (updater key and release pipeline) |
 | M5 | Signing, `TESTING.md` pass, one full review, public v1 | CI + PC | Opus or Fable for the pre-launch review |
 
-Rough size: 8–12 working sessions to a public v1, plus testing time on the PC.
+**Rough size:** 2–4 working sessions. For comparison, the whole Mac app (about 7,400 lines
+including the MCP server) was built in about a day. Windows v1 is smaller, because it has no
+video, and the Mac app already settles every design and wording question. What it adds:
+- a second machine to test on;
+- a release pipeline (installer and updates) that the Mac app never needed.
+
+Expect most of the extra time to go on fixes found while testing on the PC.
 
 ## Costs
 
@@ -190,7 +196,7 @@ Rough size: 8–12 working sessions to a public v1, plus testing time on the PC.
 | Microsoft Store (later) | Free for individual developers |
 | Windows PC | Already available |
 | API calls while testing | About $0.0005 a shot, so negligible |
-| Claude usage while building it | The largest cost. It depends on how many sessions run on Opus or Fable versus Sonnet |
+| Claude usage while building it | The only real cost, once signing is free or skipped. Expect about the same as the Mac build, plus the testing rounds on the PC |
 
 ## Risks
 
