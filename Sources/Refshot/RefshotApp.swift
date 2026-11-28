@@ -17,6 +17,7 @@ struct RefshotApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Classifier.eraseRequestCache()
         NSApp.setActivationPolicy(.accessory)
         AppModel.shared.start()
     }

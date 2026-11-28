@@ -287,3 +287,11 @@ private func writeTestVideo(to url: URL, seconds: Int, size: CGSize) async throw
     #expect(mappings[1].src == 0x7_0000_0039)
     #expect(MicKey.parse("(null)\n").isEmpty)
 }
+
+@Test func `the classifier keeps no copy of its requests, so the API key never lands on disk`() {
+    let configuration = Classifier.session.configuration
+    #expect(configuration.urlCache == nil)
+    #expect(configuration.requestCachePolicy == .reloadIgnoringLocalCacheData)
+    #expect(configuration.httpCookieStorage == nil)
+    #expect(configuration.urlCredentialStorage == nil)
+}

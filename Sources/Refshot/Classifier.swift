@@ -9,6 +9,28 @@ nonisolated struct ClassifierError: LocalizedError {
 nonisolated enum Classifier {
     static let model = "claude-haiku-5-5"
 
+    /// Keeps nothing on disk. URLSession.shared would save each request, x-api-key header and
+    /// all, in ~/Library/Caches. No cookies or stored credentials either.
+    static let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.httpCookieStorage = nil
+        configuration.urlCredentialStorage = nil
+        return URLSession(configuration: configuration)
+    }()
+
+    /// Deletes the request cache that builds before 2026-11-28 left behind, which held copies of
+    /// the API key. Runs at every launch, before anything goes online.
+    static func eraseRequestCache() {
+        guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first,
+              let bundleID = Bundle.main.bundleIdentifier else { return }
+        let folder = caches.appending(path: bundleID, directoryHint: .isDirectory)
+        for name in ["Cache.db", "Cache.db-wal", "Cache.db-shm", "fsCachedData"] {
+            try? FileManager.default.removeItem(at: folder.appending(path: name))
+        }
+    }
+
     static let types = [
         "UI element", "Layout", "Product idea", "Illustration", "Typography", "Color palette",
         "Motion", "Copywriting", "Photography", "Branding", "Data viz", "Other",
@@ -38,13 +60,14 @@ nonisolated enum Classifier {
 
         var request = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
         request.httpMethod = "POST"
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         request.timeoutInterval = 60
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
         request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else {
             let detail = (try? JSONDecoder().decode(APIError.self, from: data))?.error.message
