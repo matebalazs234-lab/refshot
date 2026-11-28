@@ -168,7 +168,12 @@ final class AppModel {
             stopRecording()
             return
         }
-        guard !isCapturing, !overlay.isShowing else { return }
+        // Pressing it again on the capture screen cancels, like Esc.
+        if overlay.isShowing {
+            overlay.finish(nil)
+            return
+        }
+        guard !isCapturing else { return }
         isCapturing = true
         if fromMenu { closeMenuPanel() }
         Task {

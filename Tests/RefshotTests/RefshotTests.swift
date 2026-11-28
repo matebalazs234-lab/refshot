@@ -420,3 +420,17 @@ private func screen(width: Int, height: Int, background: UInt32, boxes: [(CGRect
     let bare = SmartSelect.choose(nodes: [playButton, player], card: nil, window: window, limit: window)
     #expect(bare.map { $0.rects[$0.preferred] } == player.rect)
 }
+
+@Test func `a flat patch inside a photo, like sky, isn't taken for a card`() {
+    // A "photo" on a white page: stripes of colour, with a round flat patch in it.
+    var pixels = [UInt32](repeating: 0xFFFFFF, count: 400 * 300)
+    for y in 40..<260 {
+        for x in 60..<340 { pixels[y * 400 + x] = UInt32(0x203040 + ((x / 6 + y / 9) % 7) * 0x0A0B0C) }
+    }
+    for y in 80..<200 {
+        for x in 120..<260 where (x - 190) * (x - 190) + (y - 140) * (y - 140) < 55 * 55 { pixels[y * 400 + x] = 0x88B0D8 }
+    }
+    let bitmap = Bitmap(width: 400, height: 300, pixels: pixels)
+    let found = SmartSelect.card(in: bitmap, at: CGPoint(x: 190, y: 140), within: CGRect(x: 0, y: 0, width: 400, height: 300))
+    #expect(found == nil)
+}

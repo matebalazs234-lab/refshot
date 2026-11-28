@@ -54,6 +54,7 @@ When you press the shortcut, Refshot outlines what's under the pointer: the phot
 - **Scroll up**, or press ↑, to make the outline bigger: a post's photo or video, then the whole post, then the column, then the window. **Scroll down**, or press ↓, to go back.
 - **Move the pointer** to outline something else.
 - **Drag** to pick your own area, as before.
+- **Esc**, or the shortcut again, cancels.
 
 It works the same for video clips. Refshot reads the layout apps describe to macOS for screen readers, and it looks for card-coloured patches on screen when a page doesn't describe them. Nothing is sent anywhere. Chrome, Arc and apps like Claude or Slack only describe their pages once asked, so the first capture in one may outline less for a moment. Switch it off under Settings → Outline what's under the pointer.
 

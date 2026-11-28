@@ -33,6 +33,8 @@ final class OverlayController {
     private var generation = 0
     /// A browser whose enhanced accessibility we switched on, to switch off when we close.
     private var wokenApp: AXUIElement?
+    /// Esc cancels even when the overlay doesn't have the keyboard.
+    private var escapeMonitors: [Any] = []
 
     var isShowing: Bool { continuation != nil }
 
@@ -72,6 +74,7 @@ final class OverlayController {
 
         smartSelect = model.smartSelect
         if smartSelect { startSmartSelect() }
+        watchForEscape()
 
         NSApp.activate(ignoringOtherApps: true)
         if let keyWindow = windows.first(where: { $0.targetScreen == keyScreen }) ?? windows.first {
@@ -98,6 +101,7 @@ final class OverlayController {
     }
 
     func finish(_ selection: Selection?) {
+        guard continuation != nil else { return }
         for window in windows { window.orderOut(nil) }
         windows.removeAll()
         generation += 1
@@ -108,8 +112,32 @@ final class OverlayController {
         pendingPoint = nil
         if let wokenApp { SmartSelect.restoreAccessibility(wokenApp) }
         wokenApp = nil
+        for monitor in escapeMonitors { NSEvent.removeMonitor(monitor) }
+        escapeMonitors = []
         continuation?.resume(returning: selection)
         continuation = nil
+    }
+
+    /// The view only hears Esc while it has the keyboard. Clicking the mode pill takes the
+    /// keyboard, and macOS sometimes leaves another app in front, so listen app-wide and system-wide.
+    private func watchForEscape() {
+        let local = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard event.keyCode == UInt16(kVK_Escape) else { return event }
+            let handled = MainActor.assumeIsolated { () -> Bool in
+                guard let self, self.isShowing else { return false }
+                self.finish(nil)
+                return true
+            }
+            return handled ? nil : event
+        }
+        // Another app has the keyboard: we may watch its keys (Accessibility) but not swallow them.
+        let global = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard event.keyCode == UInt16(kVK_Escape) else { return }
+            MainActor.assumeIsolated {
+                if let self, self.isShowing { self.finish(nil) }
+            }
+        }
+        escapeMonitors = [local, global].compactMap { $0 }
     }
 
     // MARK: Smart selection

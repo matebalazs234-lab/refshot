@@ -231,6 +231,9 @@ nonisolated enum SmartSelect {
                 continue
             }
             let box = fill.box
+            // A card's background runs right round its edge; a flat patch inside a photo
+            // (sky, a wall) has a ragged one.
+            guard edgeShare(bitmap, box: box, colour: bitmap.pixel(seed.x, seed.y)) >= 0.75 else { continue }
             let touches = [box.minX <= area.minX + 4, box.minY <= area.minY + 4, box.maxX >= area.maxX - 4, box.maxY >= area.maxY - 4]
             let density = Double(fill.count) / Double(box.width * box.height)
             guard box.insetBy(dx: -1, dy: -1).contains(point),
@@ -242,6 +245,28 @@ nonisolated enum SmartSelect {
             if box.width * box.height > (best.map { $0.width * $0.height } ?? 0) { best = box }
         }
         return best
+    }
+
+    /// How much of the box's outline, one pixel in, has the colour. Corners are skipped,
+    /// since cards are often rounded.
+    private static func edgeShare(_ bitmap: Bitmap, box: CGRect, colour: UInt32) -> Double {
+        let minX = Int(box.minX) + 1, maxX = Int(box.maxX) - 2, minY = Int(box.minY) + 1, maxY = Int(box.maxY) - 2
+        guard maxX - minX > 40, maxY - minY > 40 else { return 0 }
+        let corner = min(24, (maxX - minX) / 4, (maxY - minY) / 4)
+        var hits = 0, total = 0
+        for x in stride(from: minX + corner, through: maxX - corner, by: 2) {
+            for y in [minY, maxY] {
+                total += 1
+                if close(bitmap.pixel(x, y), colour) { hits += 1 }
+            }
+        }
+        for y in stride(from: minY + corner, through: maxY - corner, by: 2) {
+            for x in [minX, maxX] {
+                total += 1
+                if close(bitmap.pixel(x, y), colour) { hits += 1 }
+            }
+        }
+        return total == 0 ? 0 : Double(hits) / Double(total)
     }
 
     private static func quantize(_ colour: UInt32) -> UInt32 {
@@ -344,6 +369,7 @@ nonisolated enum SmartSelect {
         }
 
         var nodes: [Node] = []
+        var elements: [AXUIElement] = []
         var foundRepeated = false
         var article: (element: AXUIElement, rect: CGRect)?
         for _ in 0..<30 {
@@ -367,29 +393,46 @@ nonisolated enum SmartSelect {
                     foundRepeated = node.isRepeated
                 }
                 nodes.append(node)
+                elements.append(element)
             }
             if role == kAXWindowRole as String { break }
             guard let next = parent(of: element) else { break }
             element = next
         }
+        let cocoaPoint = CGPoint(x: point.x, y: primaryHeight - point.y)
+
+        // Pinterest, Instagram and the like lay a hover layer (Save, Share) over the image, so the
+        // pointer hits the layer and the image is its sibling. Look a few levels up for it.
+        if !nodes.contains(where: \.isMedia) {
+            for (node, element) in zip(nodes, elements).prefix(8) {
+                guard node.rect.width * node.rect.height <= limit.width * limit.height * maximumShare else { break }
+                let under = mediaRects(in: element, primaryHeight: primaryHeight, budget: 120)
+                    .filter { $0.contains(cocoaPoint) }
+                    .map { $0.intersection(node.rect) }
+                    .filter { $0.width >= minimumMedia.width && $0.height >= minimumMedia.height }
+                guard !under.isEmpty else { continue }
+                nodes += under.map { Node(rect: $0, isMedia: true, kind: "media under the pointer") }
+                break
+            }
+        }
+
         if let article {
             // X crops photos: the image element can be bigger than what the post shows.
             for index in nodes.indices where nodes[index].isMedia {
                 nodes[index].rect = nodes[index].rect.intersection(article.rect)
             }
-            let media = mediaRects(in: article.element, primaryHeight: primaryHeight)
-            let cocoaPoint = CGPoint(x: point.x, y: primaryHeight - point.y)
+            let media = mediaRects(in: article.element, primaryHeight: primaryHeight, budget: 300)
             nodes += mediaNodes(media, in: article.rect, at: cocoaPoint)
         }
         return nodes
     }
 
     /// Photos and videos inside a post. Avatars and emoji are images too, but too small to count.
-    private static func mediaRects(in root: AXUIElement, primaryHeight: CGFloat) -> [CGRect] {
+    private static func mediaRects(in root: AXUIElement, primaryHeight: CGFloat, budget: Int) -> [CGRect] {
         var found: [CGRect] = []
         var queue: [(element: AXUIElement, depth: Int)] = [(root, 0)]
         var visited = 0
-        while !queue.isEmpty, visited < 300 {
+        while !queue.isEmpty, visited < budget {
             let (element, depth) = queue.removeFirst()
             visited += 1
             if isMedia(element), let frame = frame(of: element) {
