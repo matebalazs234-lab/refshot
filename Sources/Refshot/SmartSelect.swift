@@ -139,6 +139,9 @@ nonisolated enum SmartSelect {
 
         var clipped: [Node] = []
         for node in nodes {
+            // Safari reports some elements, such as posts on X, as hundreds of screens tall.
+            // Such a frame says nothing about where the thing is, so it's left out.
+            if node.rect.height > limit.height * 10 || node.rect.width > limit.width * 10 { continue }
             var node = node
             node.rect = node.rect.intersection(limit).integral
             if usable(node.rect) { clipped.append(node) }

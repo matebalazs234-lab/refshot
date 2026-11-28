@@ -434,3 +434,17 @@ private func screen(width: Int, height: Int, background: UInt32, boxes: [(CGRect
     let found = SmartSelect.card(in: bitmap, at: CGPoint(x: 190, y: 140), within: CGRect(x: 0, y: 0, width: 400, height: 300))
     #expect(found == nil)
 }
+
+@Test func `a post Safari reports as hundreds of screens tall is ignored, so the card stands for it`() {
+    // Measured on X in Safari: the photo 518×306, the post 574×240589, the real card 598×555.
+    let window = CGRect(x: 0, y: 0, width: 1512, height: 884)
+    var photo = SmartSelect.Node(rect: CGRect(x: 480, y: 300, width: 518, height: 306))
+    photo.isMedia = true
+    var post = SmartSelect.Node(rect: CGRect(x: 456, y: -120_000, width: 574, height: 240_589))
+    post.isArticle = true
+    let card = CGRect(x: 456, y: 160, width: 598, height: 555)
+
+    let chosen = SmartSelect.choose(nodes: [photo, post], card: card, window: window, limit: window)
+    #expect(chosen?.rects == [photo.rect, card, window])
+    #expect(chosen?.preferred == 0)
+}

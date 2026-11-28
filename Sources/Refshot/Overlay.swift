@@ -190,6 +190,20 @@ final class OverlayController {
         showOutline()
     }
 
+    /// Steps through the outline's sizes and wraps around: after the largest comes the smallest.
+    /// Returns false when nothing is outlined.
+    @discardableResult
+    func cycle(by delta: Int) -> Bool {
+        guard var outline else { return false }
+        let count = outline.regions.rects.count
+        guard count > 1 else { return true }
+        outline.index = ((outline.index + delta) % count + count) % count
+        self.outline = outline
+        stepped = true
+        showOutline()
+        return true
+    }
+
     /// Takes the outlined area, if there is one.
     @discardableResult
     func acceptOutline() -> Bool {
@@ -363,8 +377,10 @@ final class SelectionView: NSView {
             return
         }
         switch Int(event.keyCode) {
-        case kVK_UpArrow: controller?.step(by: 1); return
-        case kVK_DownArrow: controller?.step(by: -1); return
+        case kVK_Tab:
+            // Tab steps through the outline's sizes, Shift-Tab back. With nothing outlined it
+            // switches the mode, as before.
+            if controller?.cycle(by: event.modifierFlags.contains(.shift) ? -1 : 1) == true { return }
         case kVK_Return, kVK_ANSI_KeypadEnter, kVK_Space:
             if controller?.acceptOutline() == true { return }
         default: break
@@ -431,7 +447,7 @@ final class SelectionView: NSView {
 
         // Size label in a clay pill below the selection (inside it when there is no room).
         let size = "\(Int(rect.width)) × \(Int(rect.height))"
-        let text = (isOutline ? "\(size)  ·  click to take, scroll to resize" : size) as NSString
+        let text = (isOutline ? "\(size)  ·  click to take, Tab to resize" : size) as NSString
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedSystemFont(ofSize: 11, weight: .medium),
             .foregroundColor: NSColor.white,

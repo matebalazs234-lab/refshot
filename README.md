@@ -51,7 +51,8 @@ The app has an ad-hoc signature, so macOS may forget these permissions after eac
 
 When you press the shortcut, Refshot outlines what's under the pointer: the photo or video of a post on X, a tile in a component library, a card or an image.
 - **Click**, or press Return, to take the outlined area.
-- **Scroll up**, or press ↑, to make the outline bigger: a post's photo or video, then the whole post, then the column, then the window. **Scroll down**, or press ↓, to go back.
+- **Tab** makes the outline bigger: a post's photo or video, then the whole post, then the column, then the window. After the window it starts again from the smallest. **Shift-Tab** goes back. Scrolling up and down does the same.
+- With nothing outlined, Tab switches the mode (Claude, Library, Both, Private), as do the keys 1–4.
 - **Move the pointer** to outline something else.
 - **Drag** to pick your own area, as before.
 - **Esc**, or the shortcut again, cancels.
