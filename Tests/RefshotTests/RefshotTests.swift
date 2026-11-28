@@ -209,7 +209,8 @@ private func stripes(_ colors: [(UInt32, Int)]) -> CGImage? {
     let sheet = try #require(stripes([(0x202020, 1)]))
 
     var record = RefRecord(
-        id: "2026-10-18_120000", file: "", createdAt: Date(), mode: .library, isPrivate: false, source: nil,
+        id: "2026-10-18_120000", file: "", createdAt: try #require(Library.idFormatter.date(from: "2026-10-18_120000")),
+        mode: .library, isPrivate: false, source: nil,
         pixelWidth: 160, pixelHeight: 100, palette: [], classification: nil, model: nil, durationSeconds: 1
     )
     try library.save(png: try #require(ImageCodec.png(sheet)), record: &record)

@@ -2,10 +2,23 @@ import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
 
+/// What goes on the clipboard: a still image, or a recording as its .mp4 file.
+enum Clipping {
+    case image(CGImage)
+    case file(URL)
+}
+
 /// Puts the screenshot on the clipboard, brings the target app forward and presses ⌘V.
 /// It never presses Return: the user adds their message and sends it.
 enum ClaudePaster {
     static let claudeBundleID = "com.anthropic.claudefordesktop"
+
+    static func copy(_ clipping: Clipping) {
+        switch clipping {
+        case .image(let image): copy(image)
+        case .file(let url): copy(file: url)
+        }
+    }
 
     static func copy(_ image: CGImage) {
         let rep = NSBitmapImageRep(cgImage: image)
@@ -17,8 +30,15 @@ enum ClaudePaster {
         if let tiff = rep.tiffRepresentation { pasteboard.setData(tiff, forType: .tiff) }
     }
 
-    static func paste(_ image: CGImage, target: PasteTarget, previous: NSRunningApplication?) async -> PasteResult {
-        copy(image)
+    /// Copies the file itself, as Finder does, so Claude gets the whole video rather than a still.
+    static func copy(file url: URL) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.writeObjects([url as NSURL])
+    }
+
+    static func paste(_ clipping: Clipping, target: PasteTarget, previous: NSRunningApplication?) async -> PasteResult {
+        copy(clipping)
 
         let app: NSRunningApplication?
         switch target {

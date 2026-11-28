@@ -14,7 +14,9 @@ struct RecentItem: Identifiable {
     var palette: [String]
     var isPrivate: Bool
     var isWorking: Bool
-    var isVideo = false
+    /// The recording's .mp4; `fileURL` is then its contact sheet.
+    var videoURL: URL? = nil
+    var isVideo: Bool { videoURL != nil }
 }
 
 private struct Shot {
@@ -303,7 +305,9 @@ final class AppModel {
 
         var paste = PasteResult.notRequested
         if mode.pastes {
-            paste = await ClaudePaster.paste(shot.image, target: pasteTarget, previous: shot.previousApp)
+            // A recording goes over as the video itself; its contact sheet only if that fails.
+            let clipping = shot.video.flatMap { Self.clipForPasting($0, date: shot.date) }.map(Clipping.file)
+            paste = await ClaudePaster.paste(clipping ?? .image(shot.image), target: pasteTarget, previous: shot.previousApp)
         } else {
             shot.previousApp?.activate()
         }
@@ -349,7 +353,7 @@ final class AppModel {
         references.insert(record, at: 0)
         recents.insert(RecentItem(
             id: record.id, fileURL: library.url(of: record), thumbnail: thumbnail, title: nil, types: [],
-            palette: hexes, isPrivate: record.isPrivate, isWorking: apiKey != nil, isVideo: shot.video != nil
+            palette: hexes, isPrivate: record.isPrivate, isWorking: apiKey != nil, videoURL: library.videoURL(of: record)
         ), at: 0)
         if recents.count > 12 { recents.removeLast(recents.count - 12) }
 
@@ -513,7 +517,23 @@ final class AppModel {
         }
     }
 
-    private static func pasteOnlyToast(_ paste: PasteResult, thumbnail: NSImage) -> ToastContent {
+    /// A copy of a fresh recording for the clipboard. The original moves into the library, or is
+    /// deleted when nothing is saved, and Claude may read the file after that. macOS clears out
+    /// the temporary folder on its own.
+    private static func clipForPasting(_ video: VideoClip, date: Date) -> URL? {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "Refshot Clips", directoryHint: .isDirectory)
+        let target = folder.appending(path: "Refshot \(Library.idFormatter.string(from: date)).mp4")
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            if FileManager.default.fileExists(atPath: target.path) { try FileManager.default.removeItem(at: target) }
+            try FileManager.default.copyItem(at: video.url, to: target)
+            return target
+        } catch {
+            return nil
+        }
+    }
+
+    private static func pasteOnlyToast(_ paste: PasteResult, thumbnail: NSImage?) -> ToastContent {
         switch paste {
         case .pasted(let app):
             ToastContent(title: "Sent to Claude", subtitle: "Pasted into \(app). Add your message and send.", thumbnail: thumbnail)
@@ -659,7 +679,7 @@ final class AppModel {
                 palette: record.palette.map(\.hex),
                 isPrivate: record.isPrivate,
                 isWorking: false,
-                isVideo: record.video != nil
+                videoURL: library.videoURL(of: record)
             )
         }
     }
@@ -679,19 +699,38 @@ final class AppModel {
         GalleryWindowController.shared.show(model: self)
     }
 
-    func sendToClaude(url: URL) {
-        guard let image = ImageCodec.load(url) else { return }
-        let previous = lastExternalApp
-        Task {
-            let paste = await ClaudePaster.paste(image, target: pasteTarget, previous: previous)
-            toast.present(Self.pasteOnlyToast(paste, thumbnail: ImageCodec.thumbnail(image)))
-        }
+    func sendToClaude(_ record: RefRecord) {
+        let library = Library(root: libraryRoot)
+        send(image: library.url(of: record), video: library.videoURL(of: record), thumbnail: nil)
     }
 
-    func copyImage(url: URL) {
-        guard let image = ImageCodec.load(url) else { return }
-        ClaudePaster.copy(image)
-        toast.present(ToastContent(title: "Copied", subtitle: "The image is on your clipboard.", thumbnail: ImageCodec.thumbnail(image)))
+    /// Copies the image, or for a recording the .mp4 itself.
+    func copy(_ record: RefRecord) {
+        let library = Library(root: libraryRoot)
+        let url = library.url(of: record)
+        guard let clipping = Self.clipping(image: url, video: library.videoURL(of: record)) else { return }
+        ClaudePaster.copy(clipping)
+        let what = switch clipping {
+        case .file: "The video"
+        case .image: "The image"
+        }
+        toast.present(ToastContent(title: "Copied", subtitle: "\(what) is on your clipboard.", thumbnail: ImageCodec.thumbnail(at: url)))
+    }
+
+    /// What a saved reference puts on the clipboard: the .mp4 for a recording, the image otherwise.
+    private static func clipping(image url: URL, video: URL?) -> Clipping? {
+        if let video, FileManager.default.fileExists(atPath: video.path) { return .file(video) }
+        return ImageCodec.load(url).map(Clipping.image)
+    }
+
+    private func send(image url: URL, video: URL?, thumbnail: NSImage?) {
+        guard let clipping = Self.clipping(image: url, video: video) else { return }
+        let thumbnail = thumbnail ?? ImageCodec.thumbnail(at: url)
+        let previous = lastExternalApp
+        Task {
+            let paste = await ClaudePaster.paste(clipping, target: pasteTarget, previous: previous)
+            toast.present(Self.pasteOnlyToast(paste, thumbnail: thumbnail))
+        }
     }
 
     func reveal(_ item: RecentItem) {
@@ -700,13 +739,8 @@ final class AppModel {
     }
 
     func sendToClaude(_ item: RecentItem) {
-        guard let image = ImageCodec.load(item.fileURL) else { return }
         closeMenuPanel()
-        let previous = lastExternalApp
-        Task {
-            let paste = await ClaudePaster.paste(image, target: pasteTarget, previous: previous)
-            toast.present(Self.pasteOnlyToast(paste, thumbnail: item.thumbnail ?? ImageCodec.thumbnail(image)))
-        }
+        send(image: item.fileURL, video: item.videoURL, thumbnail: item.thumbnail)
     }
 
     // MARK: Settings & housekeeping

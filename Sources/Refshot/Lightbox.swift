@@ -68,7 +68,7 @@ struct Lightbox: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 12)
-            Button { model.sendToClaude(url: url) } label: {
+            Button { model.sendToClaude(record) } label: {
                 Label("Send to Claude", systemImage: "arrow.up")
             }
             .buttonStyle(ClayButtonStyle())

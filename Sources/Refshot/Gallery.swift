@@ -667,8 +667,8 @@ private struct GalleryCard: View {
         })
         .contextMenu {
             Button("View Full Size") { model.gallery.openLightbox(record.id) }
-            Button("Send to Claude") { model.sendToClaude(url: url) }
-            Button("Copy Image") { model.copyImage(url: url) }
+            Button("Send to Claude") { model.sendToClaude(record) }
+            Button(video == nil ? "Copy Image" : "Copy Video") { model.copy(record) }
             Button("Open") { NSWorkspace.shared.open(url) }
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
             Divider()
@@ -802,13 +802,13 @@ private struct GalleryInspector: View {
                 }
 
                 HStack(spacing: 6) {
-                    Button { model.sendToClaude(url: url) } label: {
+                    Button { model.sendToClaude(record) } label: {
                         Label("Send to Claude", systemImage: "arrow.up")
                     }
                     .buttonStyle(ClayButtonStyle())
-                    Button { model.copyImage(url: url) } label: { Image(systemName: "doc.on.doc") }
+                    Button { model.copy(record) } label: { Image(systemName: "doc.on.doc") }
                         .buttonStyle(QuietButtonStyle())
-                        .help("Copy image")
+                        .help(video == nil ? "Copy image" : "Copy video")
                     Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: { Image(systemName: "folder") }
                         .buttonStyle(QuietButtonStyle())
                         .help("Show in Finder")

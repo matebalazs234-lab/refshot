@@ -57,7 +57,8 @@ The app has an ad-hoc signature, so macOS may forget these permissions after eac
 What happens next:
 - The clip is saved as an `.mp4`, with a `.png` contact sheet next to it: six frames in a grid, with timestamps.
 - Haiku classifies it from those six frames and describes the motion. It costs about $0.0008 a clip.
-- The contact sheet is what gets pasted into Claude, since Claude can't watch video files.
+- Send to Claude and Copy hand over the `.mp4` itself, as if you'd copied it in Finder. If the
+  video can't be found, the contact sheet goes instead.
 - In the library, clips play silently when you hover over them, the detail panel loops the video, and the sidebar has a **Videos** filter.
 - Claude sessions find clips like any other reference, and the search results include the `.mp4` path.
 
