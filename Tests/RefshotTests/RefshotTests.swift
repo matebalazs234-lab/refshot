@@ -387,3 +387,36 @@ private func screen(width: Int, height: Int, background: UInt32, boxes: [(CGRect
     let avatar = CGRect(x: 90, y: 740, width: 40, height: 40)
     #expect(SmartSelect.mediaNodes([avatar], in: post.rect, at: CGPoint(x: 100, y: 750)).isEmpty)
 }
+
+@Test func `on a video, the outline takes its whole frame, not a button or a card shown inside it`() {
+    let window = CGRect(x: 0, y: 0, width: 1400, height: 900)
+    let playButton = SmartSelect.Node(rect: CGRect(x: 370, y: 330, width: 60, height: 60))
+    var video = SmartSelect.Node(rect: CGRect(x: 140, y: 150, width: 520, height: 400))
+    video.isMedia = true
+    var player = SmartSelect.Node(rect: CGRect(x: 136, y: 146, width: 528, height: 408))
+    player.isMedia = true
+    var post = SmartSelect.Node(rect: CGRect(x: 80, y: 100, width: 600, height: 700))
+    post.isArticle = true
+    // The video happens to show a UI, and its panel looks like a card to the colour finder.
+    let cardInVideo = CGRect(x: 200, y: 200, width: 200, height: 150)
+
+    let chosen = SmartSelect.choose(nodes: [playButton, video, player, post], card: cardInVideo, window: window, limit: window)
+    #expect(chosen.map { $0.rects[$0.preferred] } == player.rect)
+    #expect(chosen.map { !$0.rects.contains(cardInVideo) } == true)
+}
+
+@Test func `an unlabelled video in a post still doesn't get a card or a button outlined`() {
+    let window = CGRect(x: 0, y: 0, width: 1400, height: 900)
+    let playButton = SmartSelect.Node(rect: CGRect(x: 370, y: 330, width: 60, height: 60))
+    let player = SmartSelect.Node(rect: CGRect(x: 140, y: 150, width: 520, height: 400))
+    var post = SmartSelect.Node(rect: CGRect(x: 80, y: 100, width: 600, height: 700))
+    post.isArticle = true
+    let cardInVideo = CGRect(x: 200, y: 200, width: 200, height: 150)
+
+    let chosen = SmartSelect.choose(nodes: [playButton, player, post], card: cardInVideo, window: window, limit: window)
+    #expect(chosen.map { $0.rects[$0.preferred] } == post.rect)
+    #expect(chosen.map { !$0.rects.contains(cardInVideo) } == true)
+
+    let bare = SmartSelect.choose(nodes: [playButton, player], card: nil, window: window, limit: window)
+    #expect(bare.map { $0.rects[$0.preferred] } == player.rect)
+}

@@ -1,5 +1,9 @@
 import AppKit
 import ApplicationServices
+import os
+
+/// Debug only, never stored: `log stream --level debug --predicate 'category == "smart-select"'`.
+nonisolated private let trace = Logger(subsystem: "hu.matebalazs.refshot", category: "smart-select")
 
 /// What the capture screen can outline at one spot, smallest first: say the image, the post
 /// around it, the timeline, the window. `preferred` is the one outlined before the user steps.
@@ -80,7 +84,17 @@ nonisolated enum SmartSelect {
                 )
             }
         }
-        return choose(nodes: nodes, card: card, window: windowRect.map { $0.intersection(screenFrame) }, limit: limit)
+        let regions = choose(nodes: nodes, card: card, window: windowRect.map { $0.intersection(screenFrame) }, limit: limit)
+        for node in nodes {
+            let flags = (node.isMedia ? " media" : "") + (node.isArticle ? " post" : "") + (node.isRepeated ? " repeated" : "")
+            trace.debug("node \(node.kind, privacy: .public) \(Int(node.rect.width))x\(Int(node.rect.height))\(flags, privacy: .public)")
+        }
+        if let card { trace.debug("card \(Int(card.width))x\(Int(card.height))") }
+        if let regions {
+            let rect = regions.rects[regions.preferred]
+            trace.debug("chose \(Int(rect.width))x\(Int(rect.height)), \(regions.preferred + 1) of \(regions.rects.count)")
+        }
+        return regions
     }
 
     // MARK: Choosing
@@ -94,6 +108,8 @@ nonisolated enum SmartSelect {
         var isRepeated = false
         /// The photos or video of a post, as one block: a single photo, a video, or a grid of photos.
         var isMedia = false
+        /// Role and subrole, for the debug trace. Never page text.
+        var kind = ""
     }
 
     /// Smallest photo or video worth outlining; avatars and emoji are smaller.
@@ -111,8 +127,8 @@ nonisolated enum SmartSelect {
         return nodes
     }
 
-    /// Orders the candidates by size and picks the one to outline first: a post's photos or
-    /// video, then the post, then a card
+    /// Orders the candidates by size and picks the one to outline first: the photo or video
+    /// under the pointer or in the post, then the post, then a card
     /// found by colour, then a repeated tile, then the smallest sensible element, then the window.
     static func choose(nodes: [Node], card: CGRect?, window: CGRect?, limit: CGRect) -> SmartRegions? {
         let largest = limit.width * limit.height * maximumShare
@@ -127,12 +143,30 @@ nonisolated enum SmartSelect {
             node.rect = node.rect.intersection(limit).integral
             if usable(node.rect) { clipped.append(node) }
         }
-        let cardRect: CGRect? = card.map { $0.intersection(limit).integral }.flatMap { usable($0) ? $0 : nil }
+        // The frame a photo or video sits in: the biggest one, not a button or overlay inside it.
+        let media: [CGRect] = clipped.filter { (node: Node) in node.isMedia && fits(node.rect) }.map { (node: Node) in node.rect }
+        let outermost: CGRect? = media.max { (a: CGRect, b: CGRect) in a.width * a.height < b.width * b.height }
+        func insideMedia(_ rect: CGRect) -> Bool {
+            media.contains { (frame: CGRect) in frame.insetBy(dx: -2, dy: -2).contains(rect) && !same(frame, rect) }
+        }
 
-        var preferred: CGRect? = clipped.first(where: { (node: Node) in node.isMedia && fits(node.rect) })?.rect
+        // A "card" found inside a photo or video is part of its picture, not a card.
+        var cardRect: CGRect? = card.map { $0.intersection(limit).integral }.flatMap { usable($0) ? $0 : nil }
+        if let found = cardRect, insideMedia(found) { cardRect = nil }
+        // Same inside a post: on X a colour patch there is a picture's content, never a card.
+        let post: CGRect? = clipped.first(where: { (node: Node) in node.isArticle })?.rect
+        if let found = cardRect, let post, post.insetBy(dx: -2, dy: -2).contains(found), !same(post, found) { cardRect = nil }
+
+        var preferred: CGRect? = outermost
         if preferred == nil { preferred = clipped.first(where: { (node: Node) in node.isArticle && fits(node.rect) })?.rect }
         if preferred == nil, let cardRect, fits(cardRect) { preferred = cardRect }
         if preferred == nil { preferred = clipped.first(where: { (node: Node) in node.isRepeated && fits(node.rect) })?.rect }
+        // Last resort: the smallest element big enough not to be a button or an icon.
+        if preferred == nil {
+            preferred = clipped.first(where: { (node: Node) in
+                fits(node.rect) && node.rect.width >= 120 && node.rect.height >= 90
+            })?.rect
+        }
         if preferred == nil { preferred = clipped.first(where: { (node: Node) in fits(node.rect) })?.rect }
         if preferred == nil { preferred = window?.integral }
 
@@ -317,8 +351,12 @@ nonisolated enum SmartSelect {
             if let frame = frame(of: element) {
                 let rect = flip(frame, primaryHeight: primaryHeight)
                 var node = Node(rect: rect)
-                node.isArticle = string(element, kAXSubroleAttribute) == "AXDocumentArticle"
+                let subrole = string(element, kAXSubroleAttribute)
+                node.kind = [role, subrole].compactMap { $0 }.joined(separator: "/")
+                node.isArticle = subrole == "AXDocumentArticle"
                 if node.isArticle, article == nil { article = (element, rect) }
+                node.isMedia = article == nil && rect.width >= minimumMedia.width && rect.height >= minimumMedia.height
+                    && isMedia(element)
                 // Asking for siblings is the slow part, so only for plausible tiles, and only until one is found.
                 let visible = rect.intersection(limit)
                 if !foundRepeated, !visible.isNull, visible.width >= minimumSide, visible.height >= minimumSide,
@@ -335,6 +373,10 @@ nonisolated enum SmartSelect {
             element = next
         }
         if let article {
+            // X crops photos: the image element can be bigger than what the post shows.
+            for index in nodes.indices where nodes[index].isMedia {
+                nodes[index].rect = nodes[index].rect.intersection(article.rect)
+            }
             let media = mediaRects(in: article.element, primaryHeight: primaryHeight)
             let cocoaPoint = CGPoint(x: point.x, y: primaryHeight - point.y)
             nodes += mediaNodes(media, in: article.rect, at: cocoaPoint)
