@@ -92,9 +92,27 @@ nonisolated enum SmartSelect {
         var isArticle = false
         /// One of several same-shaped siblings: a tile in a grid, an item in a feed.
         var isRepeated = false
+        /// The photos or video of a post, as one block: a single photo, a video, or a grid of photos.
+        var isMedia = false
     }
 
-    /// Orders the candidates by size and picks the one to outline first: a post, then a card
+    /// Smallest photo or video worth outlining; avatars and emoji are smaller.
+    static let minimumMedia = CGSize(width: 100, height: 80)
+
+    /// The candidates a post's media adds: the whole media block, plus any single photo the
+    /// pointer is on, so a grid steps photo → grid → post.
+    static func mediaNodes(_ media: [CGRect], in article: CGRect, at point: CGPoint) -> [Node] {
+        let visible = media.map { $0.intersection(article) }.filter {
+            !$0.isNull && $0.width >= minimumMedia.width && $0.height >= minimumMedia.height
+        }
+        guard let first = visible.first else { return [] }
+        var nodes = [Node(rect: visible.dropFirst().reduce(first) { $0.union($1) }, isMedia: true)]
+        nodes += visible.filter { $0.contains(point) }.map { Node(rect: $0) }
+        return nodes
+    }
+
+    /// Orders the candidates by size and picks the one to outline first: a post's photos or
+    /// video, then the post, then a card
     /// found by colour, then a repeated tile, then the smallest sensible element, then the window.
     static func choose(nodes: [Node], card: CGRect?, window: CGRect?, limit: CGRect) -> SmartRegions? {
         let largest = limit.width * limit.height * maximumShare
@@ -111,7 +129,8 @@ nonisolated enum SmartSelect {
         }
         let cardRect: CGRect? = card.map { $0.intersection(limit).integral }.flatMap { usable($0) ? $0 : nil }
 
-        var preferred: CGRect? = clipped.first(where: { (node: Node) in node.isArticle && fits(node.rect) })?.rect
+        var preferred: CGRect? = clipped.first(where: { (node: Node) in node.isMedia && fits(node.rect) })?.rect
+        if preferred == nil { preferred = clipped.first(where: { (node: Node) in node.isArticle && fits(node.rect) })?.rect }
         if preferred == nil, let cardRect, fits(cardRect) { preferred = cardRect }
         if preferred == nil { preferred = clipped.first(where: { (node: Node) in node.isRepeated && fits(node.rect) })?.rect }
         if preferred == nil { preferred = clipped.first(where: { (node: Node) in fits(node.rect) })?.rect }
@@ -292,12 +311,14 @@ nonisolated enum SmartSelect {
 
         var nodes: [Node] = []
         var foundRepeated = false
+        var article: (element: AXUIElement, rect: CGRect)?
         for _ in 0..<30 {
             let role = string(element, kAXRoleAttribute)
             if let frame = frame(of: element) {
                 let rect = flip(frame, primaryHeight: primaryHeight)
                 var node = Node(rect: rect)
                 node.isArticle = string(element, kAXSubroleAttribute) == "AXDocumentArticle"
+                if node.isArticle, article == nil { article = (element, rect) }
                 // Asking for siblings is the slow part, so only for plausible tiles, and only until one is found.
                 let visible = rect.intersection(limit)
                 if !foundRepeated, !visible.isNull, visible.width >= minimumSide, visible.height >= minimumSide,
@@ -313,7 +334,43 @@ nonisolated enum SmartSelect {
             guard let next = parent(of: element) else { break }
             element = next
         }
+        if let article {
+            let media = mediaRects(in: article.element, primaryHeight: primaryHeight)
+            let cocoaPoint = CGPoint(x: point.x, y: primaryHeight - point.y)
+            nodes += mediaNodes(media, in: article.rect, at: cocoaPoint)
+        }
         return nodes
+    }
+
+    /// Photos and videos inside a post. Avatars and emoji are images too, but too small to count.
+    private static func mediaRects(in root: AXUIElement, primaryHeight: CGFloat) -> [CGRect] {
+        var found: [CGRect] = []
+        var queue: [(element: AXUIElement, depth: Int)] = [(root, 0)]
+        var visited = 0
+        while !queue.isEmpty, visited < 300 {
+            let (element, depth) = queue.removeFirst()
+            visited += 1
+            if isMedia(element), let frame = frame(of: element) {
+                let rect = flip(frame, primaryHeight: primaryHeight)
+                if rect.width >= minimumMedia.width, rect.height >= minimumMedia.height {
+                    found.append(rect)
+                    continue // its insides are the same picture
+                }
+            }
+            if depth < 16 { queue += children(of: element).map { ($0, depth + 1) } }
+        }
+        return found
+    }
+
+    /// An image, or something a page labels as a video or GIF (X's player says "Embedded video").
+    private static func isMedia(_ element: AXUIElement) -> Bool {
+        var values: CFArray?
+        let attributes = [kAXRoleAttribute, kAXSubroleAttribute, kAXRoleDescriptionAttribute, kAXDescriptionAttribute] as CFArray
+        guard AXUIElementCopyMultipleAttributeValues(element, attributes, [], &values) == .success,
+              let words = (values as? [AnyObject])?.compactMap({ ($0 as? String)?.lowercased() }), !words.isEmpty
+        else { return false }
+        if words.first == (kAXImageRole as String).lowercased() { return true }
+        return words.contains { $0.contains("video") || $0.contains("videó") || $0 == "gif" }
     }
 
     private static func string(_ element: AXUIElement, _ attribute: String) -> String? {

@@ -359,3 +359,31 @@ private func screen(width: Int, height: Int, background: UInt32, boxes: [(CGRect
     let nothing = SmartSelect.choose(nodes: [], card: nil, window: window, limit: window)
     #expect(nothing == SmartRegions(rects: [window], preferred: 0))
 }
+
+@Test func `in a post with a photo or video, the media is outlined before the whole post`() {
+    let window = CGRect(x: 0, y: 0, width: 1400, height: 900)
+    var post = SmartSelect.Node(rect: CGRect(x: 80, y: 100, width: 600, height: 700))
+    post.isArticle = true
+    let text = SmartSelect.Node(rect: CGRect(x: 140, y: 600, width: 520, height: 120))
+
+    // One photo, pointer on the post's text: the photo still comes first.
+    let photo = CGRect(x: 140, y: 150, width: 520, height: 400)
+    let single = SmartSelect.mediaNodes([photo], in: post.rect, at: CGPoint(x: 300, y: 650))
+    let chosen = SmartSelect.choose(nodes: [text, post] + single, card: nil, window: window, limit: window)
+    #expect(chosen.map { $0.rects[$0.preferred] } == photo)
+
+    // A grid of four, pointer on one photo: the grid first, that photo one step smaller.
+    let grid = [
+        CGRect(x: 140, y: 350, width: 258, height: 198), CGRect(x: 402, y: 350, width: 258, height: 198),
+        CGRect(x: 140, y: 150, width: 258, height: 198), CGRect(x: 402, y: 150, width: 258, height: 198),
+    ]
+    let four = SmartSelect.mediaNodes(grid, in: post.rect, at: CGPoint(x: 200, y: 400))
+    let picked = SmartSelect.choose(nodes: [post] + four, card: nil, window: window, limit: window)
+    let block = CGRect(x: 140, y: 150, width: 520, height: 398)
+    #expect(picked.map { $0.rects[$0.preferred] } == block)
+    #expect(picked.map { $0.rects[$0.preferred - 1] } == grid[0])
+
+    // Avatars are images too, but too small to count as media.
+    let avatar = CGRect(x: 90, y: 740, width: 40, height: 40)
+    #expect(SmartSelect.mediaNodes([avatar], in: post.rect, at: CGPoint(x: 100, y: 750)).isEmpty)
+}

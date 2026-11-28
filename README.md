@@ -49,9 +49,9 @@ The app has an ad-hoc signature, so macOS may forget these permissions after eac
 
 ## Smart selection
 
-When you press the shortcut, Refshot outlines what's under the pointer: a post on X, a tile in a component library, a card or an image.
+When you press the shortcut, Refshot outlines what's under the pointer: the photo or video of a post on X, a tile in a component library, a card or an image.
 - **Click**, or press Return, to take the outlined area.
-- **Scroll up**, or press ↑, to make the outline bigger: image, then the whole post, then the column, then the window. **Scroll down**, or press ↓, to go back.
+- **Scroll up**, or press ↑, to make the outline bigger: a post's photo or video, then the whole post, then the column, then the window. **Scroll down**, or press ↓, to go back.
 - **Move the pointer** to outline something else.
 - **Drag** to pick your own area, as before.
 
