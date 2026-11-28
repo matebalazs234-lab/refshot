@@ -43,14 +43,24 @@ The app is built to `dist/Refshot.app`. Open Settings from the gear in the menu 
 
 **Permissions:**
 - **Screen Recording** lets Refshot take the screenshot.
-- **Accessibility** lets it press ⌘V in Claude for you. Without it, the shot is copied and you paste it yourself.
+- **Accessibility** lets it press ⌘V in Claude for you, and lets smart selection see how a page is laid out. Without it, the shot is copied and you paste it yourself.
 
 The app has an ad-hoc signature, so macOS may forget these permissions after each rebuild. If that happens, switch Refshot off and on again in System Settings. To stop this, create a self-signed code-signing certificate called "Refshot Dev" in Keychain Access (Certificate Assistant → Create a Certificate). The build script uses it whenever it finds one.
+
+## Smart selection
+
+When you press the shortcut, Refshot outlines what's under the pointer: a post on X, a tile in a component library, a card or an image.
+- **Click**, or press Return, to take the outlined area.
+- **Scroll up**, or press ↑, to make the outline bigger: image, then the whole post, then the column, then the window. **Scroll down**, or press ↓, to go back.
+- **Move the pointer** to outline something else.
+- **Drag** to pick your own area, as before.
+
+It works the same for video clips. Refshot reads the layout apps describe to macOS for screen readers, and it looks for card-coloured patches on screen when a page doesn't describe them. Nothing is sent anywhere. Chrome, Arc and apps like Claude or Slack only describe their pages once asked, so the first capture in one may outline less for a moment. Switch it off under Settings → Outline what's under the pointer.
 
 ## Video clips
 
 1. Press your shortcut (F5).
-2. Press **V**, or click **Video** in the pill at the top, then drag over the area.
+2. Press **V**, or click **Video** in the pill at the top, then click the outlined area or drag over the area you want.
 3. Recording starts right away. A dashed clay frame shows what's being recorded, and a small bar shows the timer, **Stop** and **✕** (cancel).
 4. Press the shortcut again or click Stop to finish. Clips end by themselves after 30 seconds. No sound is recorded.
 

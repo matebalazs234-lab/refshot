@@ -47,6 +47,7 @@ private enum Keys {
     static let pasteTarget = "pasteTarget"
     static let libraryRoot = "libraryRoot"
     static let askForNote = "askForNote"
+    static let smartSelect = "smartSelect"
     static let shortcut = "shortcut"
 }
 
@@ -79,6 +80,10 @@ final class AppModel {
     /// Show "What do you like about it?" after each saved capture.
     var askForNote: Bool {
         didSet { UserDefaults.standard.set(askForNote, forKey: Keys.askForNote) }
+    }
+    /// Outline the post, card or image under the pointer on the capture screen, ready to click.
+    var smartSelect: Bool {
+        didSet { UserDefaults.standard.set(smartSelect, forKey: Keys.smartSelect) }
     }
     var shortcut: Shortcut {
         didSet {
@@ -120,6 +125,7 @@ final class AppModel {
             ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: "References", directoryHint: .isDirectory)
         hasAPIKey = preview ? true : Keychain.hasAPIKey
         askForNote = defaults.object(forKey: Keys.askForNote) as? Bool ?? true
+        smartSelect = defaults.object(forKey: Keys.smartSelect) as? Bool ?? true
         shortcut = defaults.data(forKey: Keys.shortcut).flatMap { try? JSONDecoder().decode(Shortcut.self, from: $0) } ?? .standard
     }
 

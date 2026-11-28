@@ -136,6 +136,17 @@ struct SettingsView: View {
                     Spacer()
                     ClaySwitch(isOn: model.askForNote) { model.askForNote.toggle() }
                 }
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Outline what's under the pointer").font(.system(size: 13)).foregroundStyle(theme.text)
+                        Text("The post, card or image you point at is outlined. Click to take it, or scroll to make the outline bigger or smaller. Dragging still works.")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(theme.text2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer()
+                    ClaySwitch(isOn: model.smartSelect) { model.smartSelect.toggle() }
+                }
                 Text("On the capture screen, press 1–4 to switch mode and Esc to cancel.")
                     .font(.system(size: 11.5))
                     .foregroundStyle(theme.text2)

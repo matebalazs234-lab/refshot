@@ -13,7 +13,7 @@ enum CaptureError: LocalizedError {
 
 enum ScreenCapturer {
     /// Captures `rect` (global Cocoa coordinates) at the display's full pixel density, in sRGB.
-    static func capture(rect: CGRect, on screen: NSScreen) async throws -> CGImage {
+    static func capture(rect: CGRect, on screen: NSScreen, pixelsPerPoint: CGFloat? = nil) async throws -> CGImage {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let displayID = screen.displayID,
               let display = content.displays.first(where: { $0.displayID == displayID })
@@ -31,7 +31,7 @@ enum ScreenCapturer {
             width: rect.width,
             height: rect.height
         )
-        let scale = CGFloat(filter.pointPixelScale)
+        let scale = pixelsPerPoint ?? CGFloat(filter.pointPixelScale)
 
         let configuration = SCStreamConfiguration()
         configuration.sourceRect = local
@@ -42,6 +42,13 @@ enum ScreenCapturer {
         configuration.colorSpaceName = CGColorSpace.sRGB
 
         return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+    }
+}
+
+extension ScreenCapturer {
+    /// The whole display at one pixel per point, behind the capture screen, for finding cards.
+    static func snapshot(of screen: NSScreen) async throws -> CGImage {
+        try await capture(rect: screen.frame, on: screen, pixelsPerPoint: 1)
     }
 }
 

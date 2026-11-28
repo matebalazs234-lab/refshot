@@ -295,3 +295,67 @@ private func writeTestVideo(to url: URL, seconds: Int, size: CGSize) async throw
     #expect(configuration.httpCookieStorage == nil)
     #expect(configuration.urlCredentialStorage == nil)
 }
+
+// MARK: Smart selection
+
+/// A synthetic screen: `background` everywhere, then each box painted in order.
+private func screen(width: Int, height: Int, background: UInt32, boxes: [(CGRect, UInt32)]) -> Bitmap {
+    var pixels = [UInt32](repeating: background, count: width * height)
+    for (box, colour) in boxes {
+        for y in Int(box.minY)..<Int(box.maxY) {
+            for x in Int(box.minX)..<Int(box.maxX) { pixels[y * width + x] = colour }
+        }
+    }
+    return Bitmap(width: width, height: height, pixels: pixels)
+}
+
+@Test func `a component tile is found by its background, even with the pointer on its content`() {
+    let tile = CGRect(x: 20, y: 20, width: 160, height: 120)
+    let bitmap = screen(width: 400, height: 300, background: 0x0A0A0A, boxes: [
+        (tile, 0x1C1C1C), (CGRect(x: 220, y: 20, width: 160, height: 120), 0x1C1C1C),
+        (CGRect(x: 80, y: 60, width: 40, height: 40), 0x4FA36B), // the butterfly
+    ])
+    let found = SmartSelect.card(in: bitmap, at: CGPoint(x: 100, y: 80), within: CGRect(x: 0, y: 0, width: 400, height: 300))
+    #expect(found == tile)
+}
+
+@Test func `a page with no cards, like the X timeline, gives no card`() {
+    let bitmap = screen(width: 400, height: 300, background: 0x000000, boxes: [
+        (CGRect(x: 40, y: 40, width: 300, height: 6), 0xFFFFFF), (CGRect(x: 40, y: 60, width: 260, height: 6), 0xFFFFFF),
+    ])
+    let found = SmartSelect.card(in: bitmap, at: CGPoint(x: 120, y: 52), within: CGRect(x: 0, y: 0, width: 400, height: 300))
+    #expect(found == nil)
+}
+
+@Test func `tiles in a grid and posts in a feed count as repeated, a lone panel doesn't`() {
+    let tile = CGRect(x: 0, y: 0, width: 300, height: 250)
+    let grid = [tile, CGRect(x: 320, y: 0, width: 300, height: 250), CGRect(x: 640, y: 0, width: 300, height: 250)]
+    #expect(SmartSelect.isRepeated(tile, among: grid))
+    let post = CGRect(x: 0, y: 0, width: 600, height: 400)
+    let feed = [post, CGRect(x: 0, y: 400, width: 600, height: 320), CGRect(x: 0, y: 720, width: 600, height: 480)]
+    #expect(SmartSelect.isRepeated(post, among: feed))
+    #expect(!SmartSelect.isRepeated(tile, among: [tile, CGRect(x: 320, y: 0, width: 120, height: 40)]))
+}
+
+@Test func `the outline prefers a post, then a card, then a tile, and lists every size smallest first`() {
+    let window = CGRect(x: 0, y: 0, width: 1400, height: 900)
+    let image = SmartSelect.Node(rect: CGRect(x: 100, y: 300, width: 500, height: 300))
+    var post = SmartSelect.Node(rect: CGRect(x: 80, y: 200, width: 560, height: 500))
+    post.isArticle = true
+    let column = SmartSelect.Node(rect: CGRect(x: 60, y: 0, width: 600, height: 900))
+
+    let feed = SmartSelect.choose(nodes: [image, post, column], card: nil, window: window, limit: window)
+    #expect(feed?.rects.count == 4)
+    #expect(feed.map { $0.rects[$0.preferred] } == post.rect)
+
+    var tile = SmartSelect.Node(rect: CGRect(x: 100, y: 100, width: 400, height: 300))
+    tile.isRepeated = true
+    let card = CGRect(x: 90, y: 90, width: 420, height: 320)
+    let grid = SmartSelect.choose(nodes: [image, tile], card: card, window: window, limit: window)
+    #expect(grid.map { $0.rects[$0.preferred] } == card)
+    let noCard = SmartSelect.choose(nodes: [image, tile], card: nil, window: window, limit: window)
+    #expect(noCard.map { $0.rects[$0.preferred] } == tile.rect)
+
+    let nothing = SmartSelect.choose(nodes: [], card: nil, window: window, limit: window)
+    #expect(nothing == SmartRegions(rects: [window], preferred: 0))
+}
